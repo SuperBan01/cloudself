@@ -327,3 +327,226 @@ struct StatItem: View {
         .frame(maxWidth: .infinity)
     }
 }
+
+struct UserProfileView: View {
+    let userId: String
+    let userName: String
+    let userAvatar: String?
+
+    @State private var user: User?
+    @State private var posts: [Post] = []
+    @State private var isFollowing = false
+    @State private var isLoading = true
+    @State private var isCurrentUser = false
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                if isLoading {
+                    ProgressView()
+                        .padding(.top, 40)
+                } else {
+                    profileHeader
+                    postsSection
+                }
+            }
+        }
+        .background(Color(.systemBackground))
+        .onAppear {
+            Task {
+                await checkCurrentUser()
+                await loadUser()
+                await loadPosts()
+                if !isCurrentUser {
+                    await checkFollowStatus()
+                }
+                await MainActor.run {
+                    isLoading = false
+                }
+            }
+        }
+    }
+
+    private var profileHeader: some View {
+        VStack(spacing: 16) {
+            ZStack(alignment: .bottomTrailing) {
+                if let avatarURL = user?.avatar ?? userAvatar, let url = URL(string: avatarURL) {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            placeholderAvatar
+                        }
+                    }
+                } else {
+                    placeholderAvatar
+                }
+            }
+            .frame(width: 90, height: 90)
+            .clipShape(Circle())
+            .shadow(color: .cloudBlue.opacity(0.3), radius: 15, x: 0, y: 8)
+
+            Text(user?.nickname ?? userName)
+                .font(.system(size: 22, weight: .bold))
+
+            if let bio = user?.bio, !bio.isEmpty {
+                Text(bio)
+                    .font(.body)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            }
+
+            HStack(spacing: 0) {
+                StatItem(value: formatCount(user?.followingCount ?? 0), label: "关注")
+                StatItem(value: formatCount(user?.followersCount ?? 0), label: "粉丝")
+                StatItem(value: formatCount(user?.likesCount ?? 0), label: "获赞")
+            }
+            .padding(.vertical, 20)
+            .padding(.horizontal, 32)
+
+            if !isCurrentUser {
+                Button(action: {
+                    Task { await toggleFollow() }
+                }) {
+                    Text(isFollowing ? "已关注" : "关注")
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                        .foregroundColor(isFollowing ? .secondary : .white)
+                        .padding(.horizontal, 32)
+                        .padding(.vertical, 8)
+                        .background(isFollowing ? Color(.systemGray6) : Color.cloudBlue)
+                        .cornerRadius(20)
+                }
+            }
+        }
+        .padding(.top, 20)
+    }
+
+    private var postsSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("动态")
+                .font(.headline)
+                .fontWeight(.bold)
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+
+            if posts.isEmpty {
+                Text("暂无动态")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, 32)
+            } else {
+                LazyVStack(spacing: 12) {
+                    ForEach(posts) { post in
+                        StreamRowView(post: post, onLike: {
+                            Task {
+                                await toggleLike(postId: post.id)
+                            }
+                        })
+                        .padding(.horizontal, 16)
+                    }
+                }
+            }
+        }
+        .padding(.bottom, 32)
+    }
+
+    private var placeholderAvatar: some View {
+        Circle()
+            .fill(
+                LinearGradient(
+                    colors: [.cloudBlue, .cloudBlue.opacity(0.7)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .overlay(
+                Text((user?.nickname ?? userName).prefix(1))
+                    .font(.system(size: 36, weight: .bold))
+                    .foregroundColor(.white)
+            )
+    }
+
+    private func checkCurrentUser() async {
+        do {
+            let currentId = try await CloudSelfAPI.shared.supabase.auth.session.user.id
+            await MainActor.run {
+                isCurrentUser = (currentId.uuidString == userId)
+            }
+        } catch {
+            isCurrentUser = false
+        }
+    }
+
+    private func loadUser() async {
+        do {
+            let u = try await CloudSelfAPI.shared.getUser(userId: userId)
+            await MainActor.run {
+                self.user = u
+            }
+        } catch {
+            print("Load user error: \(error)")
+        }
+    }
+
+    private func loadPosts() async {
+        do {
+            let response = try await CloudSelfAPI.shared.getUserPosts(userId: userId)
+            await MainActor.run {
+                self.posts = response.posts
+            }
+        } catch {
+            print("Load posts error: \(error)")
+        }
+    }
+
+    private func checkFollowStatus() async {
+        do {
+            let following = try await CloudSelfAPI.shared.checkFollowing(targetUserId: userId)
+            await MainActor.run {
+                self.isFollowing = following
+            }
+        } catch {
+            print("Check follow status error: \(error)")
+        }
+    }
+
+    private func toggleFollow() async {
+        do {
+            let following = try await CloudSelfAPI.shared.followUser(targetUserId: userId)
+            await MainActor.run {
+                self.isFollowing = following
+                if let u = self.user {
+                    var updated = u
+                    updated.followersCount += following ? 1 : -1
+                    self.user = updated
+                }
+            }
+        } catch {
+            print("Toggle follow error: \(error)")
+        }
+    }
+
+    private func toggleLike(postId: String) async {
+        do {
+            let liked = try await CloudSelfAPI.shared.toggleLike(postId: postId)
+            await MainActor.run {
+                if let index = self.posts.firstIndex(where: { $0.id == postId }) {
+                    self.posts[index].isLiked = liked
+                    self.posts[index].likesCount += liked ? 1 : -1
+                }
+            }
+        } catch {
+            print("Toggle like error: \(error)")
+        }
+    }
+
+    private func formatCount(_ count: Int) -> String {
+        if count >= 10000 {
+            return String(format: "%.1fk", Double(count) / 1000)
+        }
+        return "\(count)"
+    }
+}

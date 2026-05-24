@@ -127,6 +127,10 @@ struct FeedView: View {
                         Task {
                             await viewModel.toggleLike(postId: post.id)
                         }
+                    }, onFollow: {
+                        Task {
+                            await viewModel.followUser(targetUserId: post.authorId)
+                        }
                     })
                     .padding(.horizontal, 16)
                 }
@@ -196,34 +200,53 @@ struct StreamRowView: View {
     let post: Post
     let onLike: () -> Void
     var onDelete: (() -> Void)? = nil
+    var onFollow: (() -> Void)? = nil
     @State private var showDetail = false
     @State private var showActionSheet = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                ZStack(alignment: .bottomTrailing) {
-                    Circle()
-                        .fill(Color.cloudBlue.opacity(0.15))
-                        .frame(width: 40, height: 40)
+                NavigationLink(destination: UserProfileView(userId: post.authorId, userName: post.authorName, userAvatar: post.authorAvatar)) {
+                    ZStack(alignment: .bottomTrailing) {
+                        if let avatarURL = post.authorAvatar, let url = URL(string: avatarURL) {
+                            AsyncImage(url: url) { phase in
+                                if let image = phase.image {
+                                    image.resizable().scaledToFill()
+                                } else {
+                                    placeholderAvatar
+                                }
+                            }
+                            .frame(width: 40, height: 40)
+                            .clipShape(Circle())
+                        } else {
+                            placeholderAvatar
+                                .frame(width: 40, height: 40)
+                        }
 
-                    Text(String(post.authorName.prefix(1)))
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.cloudBlue)
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 10, height: 10)
+                            .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
+                            .offset(x: 2, y: 2)
+                    }
                 }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(post.authorName)
-                        .font(.system(size: 15, weight: .semibold))
+                NavigationLink(destination: UserProfileView(userId: post.authorId, userName: post.authorName, userAvatar: post.authorAvatar)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(post.authorName)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.primary)
 
-                    HStack(spacing: 4) {
-                        Text(lifeDaysDisplay(from: post.authorBirthDate))
-                            .font(.caption2)
-                            .foregroundColor(.cloudBlue)
+                        HStack(spacing: 4) {
+                            Text(lifeDaysDisplay(from: post.authorBirthDate))
+                                .font(.caption2)
+                                .foregroundColor(.cloudBlue)
 
-                        Text("· \(timeAgo(from: post.createdAt))")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
+                            Text("· \(timeAgo(from: post.createdAt))")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
                     }
                 }
 
@@ -235,6 +258,11 @@ struct StreamRowView: View {
                 }
             }
             .confirmationDialog("操作", isPresented: $showActionSheet, titleVisibility: .hidden) {
+                if onFollow != nil {
+                    Button("关注") {
+                        onFollow?()
+                    }
+                }
                 if onDelete != nil {
                     Button("删除", role: .destructive) {
                         onDelete?()
@@ -326,6 +354,16 @@ struct StreamRowView: View {
         .sheet(isPresented: $showDetail) {
             PostDetailView(post: post)
         }
+    }
+
+    private var placeholderAvatar: some View {
+        Circle()
+            .fill(Color.cloudBlue.opacity(0.15))
+            .overlay(
+                Text(String(post.authorName.prefix(1)))
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(.cloudBlue)
+            )
     }
 
     private func lifeDaysDisplay(from birthDateString: String?) -> String {

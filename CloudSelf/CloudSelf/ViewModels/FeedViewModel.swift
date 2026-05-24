@@ -66,4 +66,13 @@ class FeedViewModel: ObservableObject {
             print("Toggle like error: \(error)")
         }
     }
+
+    func followUser(targetUserId: String) async {
+        do {
+            let following = try await CloudSelfAPI.shared.followUser(targetUserId: targetUserId)
+            print("Follow user result: \(following)")
+        } catch {
+            print("Follow user error: \(error)")
+        }
+    }
 }

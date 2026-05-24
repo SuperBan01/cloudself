@@ -92,6 +92,36 @@ class CloudSelfAPI {
         return user
     }
 
+    func getUser(userId: String) async throws -> User {
+        let user: User = try await supabase
+            .from("users")
+            .select()
+            .eq("id", value: userId)
+            .single()
+            .execute()
+            .value
+        return user
+    }
+
+    func checkFollowing(targetUserId: String) async throws -> Bool {
+        let userId = try await supabase.auth.session.user.id
+        let result: [FollowRecord] = try await supabase
+            .from("follows")
+            .select()
+            .eq("follower_id", value: userId)
+            .eq("following_id", value: targetUserId)
+            .execute()
+            .value
+        return !result.isEmpty
+    }
+
+    private struct FollowRecord: Decodable {
+        let id: String
+        let follower_id: String
+        let following_id: String
+        let created_at: String
+    }
+
     func updateProfile(nickname: String?, bio: String?, motto: String?, birthDate: Date?, avatarURL: String?) async throws -> User {
         let userId = try await supabase.auth.session.user.id
         let updates = ProfileUpdate(
